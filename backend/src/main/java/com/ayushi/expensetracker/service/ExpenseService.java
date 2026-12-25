@@ -32,13 +32,16 @@ public class ExpenseService {
     private final ExpenseRepository expenseRepository;
     private final GroupRepository groupRepository;
     private final UserRepository userRepository;
+    private final ExchangeRateService exchangeRateService;
 
     public ExpenseService(ExpenseRepository expenseRepository,
                           GroupRepository groupRepository,
-                          UserRepository userRepository) {
+                          UserRepository userRepository,
+                          ExchangeRateService exchangeRateService) {
         this.expenseRepository = expenseRepository;
         this.groupRepository = groupRepository;
         this.userRepository = userRepository;
+        this.exchangeRateService = exchangeRateService;
     }
 
     @Transactional
@@ -51,23 +54,24 @@ public class ExpenseService {
         expense.setCategory(request.getCategory());
         expense.setExpenseDate(request.getExpenseDate());
 
-        // Personal expense: no group, no splits
+        // Personal expense: no group, no splits, no conversion
         if (request.getGroupId() == null) {
-            expense.setCurrency(currencyOrDefault(request.getCurrency(), "INR"));
-            expense.setAmount(requireAmount(request));
+            String currency = currencyOrDefault(request.getCurrency(), "INR");
+            BigDecimal amount = requireAmount(request);
+            expense.setCurrency(currency);
+            expense.setAmount(amount);
+            expense.setOriginalCurrency(currency);
+            expense.setOriginalAmount(amount);
+            expense.setExchangeRate(BigDecimal.ONE);
             return toResponse(expenseRepository.save(expense));
         }
 
         Group group = findGroup(request.getGroupId());
         requireMember(group, payer);
-
-        String currency = currencyOrDefault(request.getCurrency(), group.getDefaultCurrency());
-        if (!currency.equalsIgnoreCase(group.getDefaultCurrency())) {
-            throw new IllegalArgumentException("Expense currency must match the group's currency ("
-                    + group.getDefaultCurrency() + "). Multi-currency is not supported yet.");
-        }
         expense.setGroup(group);
-        expense.setCurrency(currency);
+
+        String groupCurrency = group.getDefaultCurrency().toUpperCase();
+        String paidCurrency = currencyOrDefault(request.getCurrency(), groupCurrency);
 
         // Sorted by id so "all members" splits are deterministic
         List<User> members = group.getMembers().stream()
@@ -80,14 +84,15 @@ public class ExpenseService {
             membersById.put(m.getId(), m);
         }
 
+        // The split is worked out in the currency that was paid
         SplitType type = request.getSplitType() == null ? SplitType.EQUAL : request.getSplitType();
         List<SplitCalculator.ShareLine> lines;
-        BigDecimal total;
+        BigDecimal originalTotal;
 
         if (type == SplitType.EQUAL) {
-            total = requireAmount(request);
+            originalTotal = requireAmount(request);
             List<Long> participantIds = resolveParticipants(request.getSplitAmongEmails(), membersByEmail);
-            lines = SplitCalculator.splitEqually(total, participantIds).entrySet().stream()
+            lines = SplitCalculator.splitEqually(originalTotal, participantIds).entrySet().stream()
                     .map(e -> new SplitCalculator.ShareLine(e.getKey(), e.getValue(), null))
                     .collect(Collectors.toList());
         } else {
@@ -113,15 +118,32 @@ public class ExpenseService {
                 itemsTotal = itemsTotal.add(itemAmount);
             }
 
-            total = itemsTotal.add(extra);
-            if (request.getAmount() != null && money(request.getAmount()).compareTo(total) != 0) {
+            originalTotal = itemsTotal.add(extra);
+            if (request.getAmount() != null && money(request.getAmount()).compareTo(originalTotal) != 0) {
                 throw new IllegalArgumentException("Amount " + money(request.getAmount())
-                        + " does not match items plus extra charges (" + total + ")");
+                        + " does not match items plus extra charges (" + originalTotal + ")");
             }
             lines = SplitCalculator.splitItemized(items, extra);
         }
 
-        expense.setAmount(total);
+        // Convert to the group's currency. Shares are rescaled so they still add up exactly.
+        BigDecimal rate = exchangeRateService.resolveRate(
+                paidCurrency, groupCurrency, request.getExpenseDate(), request.getExchangeRate());
+        BigDecimal groupTotal = originalTotal;
+        if (!paidCurrency.equals(groupCurrency)) {
+            groupTotal = originalTotal.multiply(rate).setScale(2, RoundingMode.HALF_UP);
+            if (groupTotal.signum() <= 0) {
+                throw new IllegalArgumentException("The converted amount is too small");
+            }
+            lines = SplitCalculator.rescale(lines, groupTotal);
+        }
+
+        expense.setOriginalAmount(originalTotal);
+        expense.setOriginalCurrency(paidCurrency);
+        expense.setExchangeRate(rate);
+        expense.setAmount(groupTotal);
+        expense.setCurrency(groupCurrency);
+
         for (SplitCalculator.ShareLine line : lines) {
             ExpenseSplit split = new ExpenseSplit();
             split.setExpense(expense);
@@ -180,7 +202,7 @@ public class ExpenseService {
     }
 
     private String currencyOrDefault(String currency, String fallback) {
-        return (currency == null || currency.isBlank()) ? fallback : currency.toUpperCase();
+        return (currency == null || currency.isBlank()) ? fallback.toUpperCase() : currency.trim().toUpperCase();
     }
 
     private User findUser(String email) {
@@ -206,6 +228,11 @@ public class ExpenseService {
                 .map(s -> new SplitResponse(s.getUser().getEmail(), s.getShareAmount(), s.getItemLabel()))
                 .collect(Collectors.toList());
 
+        // Rows saved before multi-currency have no original values: fall back to the stored amount
+        BigDecimal originalAmount = e.getOriginalAmount() != null ? e.getOriginalAmount() : e.getAmount();
+        String originalCurrency = e.getOriginalCurrency() != null ? e.getOriginalCurrency() : e.getCurrency();
+        BigDecimal rate = e.getExchangeRate() != null ? e.getExchangeRate() : BigDecimal.ONE;
+
         return new ExpenseResponse(
                 e.getId(),
                 e.getGroup() != null ? e.getGroup().getId() : null,
@@ -213,6 +240,9 @@ public class ExpenseService {
                 e.getDescription(),
                 e.getAmount(),
                 e.getCurrency(),
+                originalAmount,
+                originalCurrency,
+                rate,
                 e.getCategory(),
                 e.getExpenseDate(),
                 splits

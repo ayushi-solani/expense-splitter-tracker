@@ -24,8 +24,23 @@ public class Settlement {
     @JoinColumn(name = "to_user_id")
     private User toUser; // who receives
 
+    // Amount in the group's currency. This is what balances use.
     @Column(nullable = false, precision = 12, scale = 2)
     private BigDecimal amount;
+
+    // Group currency at the time of payment (nullable so older rows still load)
+    @Column(length = 3)
+    private String currency;
+
+    // What was actually paid, if it was in a different currency
+    @Column(precision = 12, scale = 2)
+    private BigDecimal originalAmount;
+
+    @Column(length = 3)
+    private String originalCurrency;
+
+    @Column(precision = 18, scale = 8)
+    private BigDecimal exchangeRate;
 
     @Column(nullable = false)
     private LocalDateTime settledAt = LocalDateTime.now();
@@ -41,6 +56,14 @@ public class Settlement {
     public void setToUser(User toUser) { this.toUser = toUser; }
     public BigDecimal getAmount() { return amount; }
     public void setAmount(BigDecimal amount) { this.amount = amount; }
+    public String getCurrency() { return currency; }
+    public void setCurrency(String currency) { this.currency = currency; }
+    public BigDecimal getOriginalAmount() { return originalAmount; }
+    public void setOriginalAmount(BigDecimal originalAmount) { this.originalAmount = originalAmount; }
+    public String getOriginalCurrency() { return originalCurrency; }
+    public void setOriginalCurrency(String originalCurrency) { this.originalCurrency = originalCurrency; }
+    public BigDecimal getExchangeRate() { return exchangeRate; }
+    public void setExchangeRate(BigDecimal exchangeRate) { this.exchangeRate = exchangeRate; }
     public LocalDateTime getSettledAt() { return settledAt; }
     public void setSettledAt(LocalDateTime settledAt) { this.settledAt = settledAt; }
 }

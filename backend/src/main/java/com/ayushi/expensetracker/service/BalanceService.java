@@ -72,9 +72,10 @@ public class BalanceService {
 
     /**
      * net = (what you paid) - (your share of expenses), adjusted for settlements already made.
+     * All amounts are in the group's currency.
      * Positive: the group owes you. Negative: you owe the group.
      */
-    private Map<Long, BigDecimal> computeNetBalances(Group group) {
+    public Map<Long, BigDecimal> computeNetBalances(Group group) {
         Map<Long, BigDecimal> net = new HashMap<>();
         for (User m : group.getMembers()) {
             net.put(m.getId(), BigDecimal.ZERO);

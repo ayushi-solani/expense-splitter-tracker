@@ -3,6 +3,7 @@ package com.ayushi.expensetracker.service;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -102,6 +103,53 @@ public final class SplitCalculator {
             }
         }
         return lines;
+    }
+
+    /**
+     * Rescales shares (for example after a currency conversion) so they add up exactly to
+     * newTotal. Each line keeps its proportion; leftover cents go to the lines that lost the
+     * most to rounding (ties go to the earlier line).
+     */
+    public static List<ShareLine> rescale(List<ShareLine> lines, BigDecimal newTotal) {
+        long newCents = toCents(newTotal);
+        long oldTotalCents = lines.stream().mapToLong(l -> toCents(l.amount())).sum();
+        if (oldTotalCents <= 0) {
+            throw new IllegalArgumentException("Nothing to rescale");
+        }
+
+        int n = lines.size();
+        long[] allocated = new long[n];
+        BigDecimal[] fractions = new BigDecimal[n];
+        long allocatedTotal = 0;
+
+        for (int i = 0; i < n; i++) {
+            BigDecimal exact = BigDecimal.valueOf(newCents)
+                    .multiply(BigDecimal.valueOf(toCents(lines.get(i).amount())))
+                    .divide(BigDecimal.valueOf(oldTotalCents), 10, RoundingMode.DOWN);
+            allocated[i] = exact.setScale(0, RoundingMode.DOWN).longValue();
+            fractions[i] = exact.subtract(BigDecimal.valueOf(allocated[i]));
+            allocatedTotal += allocated[i];
+        }
+
+        long leftover = newCents - allocatedTotal;
+        Integer[] order = new Integer[n];
+        for (int i = 0; i < n; i++) {
+            order[i] = i;
+        }
+        Arrays.sort(order, (a, b) -> {
+            int byFraction = fractions[b].compareTo(fractions[a]);
+            return byFraction != 0 ? byFraction : Integer.compare(a, b);
+        });
+        for (int k = 0; k < leftover; k++) {
+            allocated[order[k % n]] += 1;
+        }
+
+        List<ShareLine> result = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            ShareLine line = lines.get(i);
+            result.add(new ShareLine(line.userId(), fromCents(allocated[i]), line.itemLabel()));
+        }
+        return result;
     }
 
     private static long toCents(BigDecimal amount) {

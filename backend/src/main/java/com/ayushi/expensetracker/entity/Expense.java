@@ -26,11 +26,23 @@ public class Expense {
     @Column(nullable = false)
     private String description;
 
+    // For group expenses: the amount in the GROUP's currency. This is what balances use.
     @Column(nullable = false, precision = 12, scale = 2)
     private BigDecimal amount;
 
     @Column(nullable = false, length = 3)
     private String currency = "INR";
+
+    // What was actually paid, before conversion. Nullable so older rows still load.
+    @Column(precision = 12, scale = 2)
+    private BigDecimal originalAmount;
+
+    @Column(length = 3)
+    private String originalCurrency;
+
+    // 1 unit of originalCurrency = exchangeRate units of currency, as of the expense date
+    @Column(precision = 18, scale = 8)
+    private BigDecimal exchangeRate;
 
     @Column(nullable = false)
     private String category; // e.g. FOOD, TRANSPORT, RENT, ...
@@ -54,6 +66,12 @@ public class Expense {
     public void setAmount(BigDecimal amount) { this.amount = amount; }
     public String getCurrency() { return currency; }
     public void setCurrency(String currency) { this.currency = currency; }
+    public BigDecimal getOriginalAmount() { return originalAmount; }
+    public void setOriginalAmount(BigDecimal originalAmount) { this.originalAmount = originalAmount; }
+    public String getOriginalCurrency() { return originalCurrency; }
+    public void setOriginalCurrency(String originalCurrency) { this.originalCurrency = originalCurrency; }
+    public BigDecimal getExchangeRate() { return exchangeRate; }
+    public void setExchangeRate(BigDecimal exchangeRate) { this.exchangeRate = exchangeRate; }
     public String getCategory() { return category; }
     public void setCategory(String category) { this.category = category; }
     public LocalDate getExpenseDate() { return expenseDate; }

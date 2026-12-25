@@ -12,4 +12,8 @@ public interface ExpenseRepository extends JpaRepository<Expense, Long> {
     List<Expense> findByPaidByIdAndExpenseDateBetween(Long userId, LocalDate start, LocalDate end);
     List<Expense> findByPaidByIdAndCategoryAndExpenseDateBetween(
             Long userId, String category, LocalDate start, LocalDate end);
+
+    // Personal expenses only (no group)
+    List<Expense> findByPaidByIdAndGroupIsNullAndExpenseDateBetween(
+            Long userId, LocalDate start, LocalDate end);
 }
