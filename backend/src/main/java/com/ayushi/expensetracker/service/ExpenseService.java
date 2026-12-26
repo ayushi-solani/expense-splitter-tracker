@@ -19,6 +19,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -50,6 +51,68 @@ public class ExpenseService {
 
         Expense expense = new Expense();
         expense.setPaidBy(payer);
+        populate(expense, request, payer);
+
+        return toResponse(expenseRepository.save(expense));
+    }
+
+    /** Replaces everything about an expense. Only the person who paid can do this. */
+    @Transactional
+    public ExpenseResponse updateExpense(Long expenseId, CreateExpenseRequest request, String email) {
+        User user = findUser(email);
+        Expense expense = findExpense(expenseId);
+        requireCanModify(expense, user);
+
+        // Any validation failure below rolls the whole change back, so nothing is half-edited
+        expense.getSplits().clear();
+        populate(expense, request, user);
+
+        return toResponse(expenseRepository.save(expense));
+    }
+
+    @Transactional
+    public void deleteExpense(Long expenseId, String email) {
+        User user = findUser(email);
+        Expense expense = findExpense(expenseId);
+        requireCanModify(expense, user);
+
+        expenseRepository.delete(expense);
+    }
+
+    @Transactional(readOnly = true)
+    public ExpenseResponse getExpense(Long expenseId, String email) {
+        User user = findUser(email);
+        Expense expense = findExpense(expenseId);
+
+        if (expense.getGroup() != null) {
+            requireMember(expense.getGroup(), user);
+        } else if (!expense.getPaidBy().getId().equals(user.getId())) {
+            throw new IllegalArgumentException("Expense not found");
+        }
+        return toResponse(expense);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ExpenseResponse> getMyExpenses(String email) {
+        User user = findUser(email);
+        return expenseRepository.findByPaidByIdOrderByExpenseDateDesc(user.getId()).stream()
+                .map(this::toResponse)
+                .collect(Collectors.toList());
+    }
+
+    @Transactional(readOnly = true)
+    public List<ExpenseResponse> getGroupExpenses(Long groupId, String email) {
+        User user = findUser(email);
+        Group group = findGroup(groupId);
+        requireMember(group, user);
+
+        return expenseRepository.findByGroupId(groupId).stream()
+                .map(this::toResponse)
+                .collect(Collectors.toList());
+    }
+
+    /** Fills an expense (new or existing, with its splits already cleared) from a request. */
+    private void populate(Expense expense, CreateExpenseRequest request, User payer) {
         expense.setDescription(request.getDescription());
         expense.setCategory(request.getCategory());
         expense.setExpenseDate(request.getExpenseDate());
@@ -58,12 +121,13 @@ public class ExpenseService {
         if (request.getGroupId() == null) {
             String currency = currencyOrDefault(request.getCurrency(), "INR");
             BigDecimal amount = requireAmount(request);
+            expense.setGroup(null);
             expense.setCurrency(currency);
             expense.setAmount(amount);
             expense.setOriginalCurrency(currency);
             expense.setOriginalAmount(amount);
             expense.setExchangeRate(BigDecimal.ONE);
-            return toResponse(expenseRepository.save(expense));
+            return;
         }
 
         Group group = findGroup(request.getGroupId());
@@ -152,27 +216,30 @@ public class ExpenseService {
             split.setItemLabel(line.itemLabel());
             expense.getSplits().add(split);
         }
-
-        return toResponse(expenseRepository.save(expense));
     }
 
-    @Transactional(readOnly = true)
-    public List<ExpenseResponse> getMyExpenses(String email) {
-        User user = findUser(email);
-        return expenseRepository.findByPaidByIdOrderByExpenseDateDesc(user.getId()).stream()
-                .map(this::toResponse)
-                .collect(Collectors.toList());
-    }
+    /** Only the payer can change an expense, and not once someone in it has left the group. */
+    private void requireCanModify(Expense expense, User user) {
+        if (!expense.getPaidBy().getId().equals(user.getId())) {
+            throw new IllegalArgumentException("Only the person who paid can change this expense");
+        }
 
-    @Transactional(readOnly = true)
-    public List<ExpenseResponse> getGroupExpenses(Long groupId, String email) {
-        User user = findUser(email);
-        Group group = findGroup(groupId);
+        Group group = expense.getGroup();
+        if (group == null) {
+            return;
+        }
         requireMember(group, user);
 
-        return expenseRepository.findByGroupId(groupId).stream()
-                .map(this::toResponse)
-                .collect(Collectors.toList());
+        Set<Long> memberIds = new HashSet<>();
+        for (User m : group.getMembers()) {
+            memberIds.add(m.getId());
+        }
+        for (ExpenseSplit split : expense.getSplits()) {
+            if (!memberIds.contains(split.getUser().getId())) {
+                throw new IllegalArgumentException(
+                        "This expense involves someone who has left the group, so it can no longer be changed");
+            }
+        }
     }
 
     private List<Long> resolveParticipants(List<String> emails, Map<String, User> membersByEmail) {
@@ -213,6 +280,11 @@ public class ExpenseService {
     private Group findGroup(Long groupId) {
         return groupRepository.findById(groupId)
                 .orElseThrow(() -> new IllegalArgumentException("Group not found"));
+    }
+
+    private Expense findExpense(Long expenseId) {
+        return expenseRepository.findById(expenseId)
+                .orElseThrow(() -> new IllegalArgumentException("Expense not found"));
     }
 
     private void requireMember(Group group, User user) {

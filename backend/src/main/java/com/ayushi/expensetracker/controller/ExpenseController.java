@@ -33,6 +33,29 @@ public class ExpenseController {
         return ResponseEntity.ok(expenseService.getMyExpenses(authentication.getName()));
     }
 
+    @GetMapping("/{expenseId}")
+    public ResponseEntity<ExpenseResponse> getExpense(
+            @PathVariable Long expenseId, Authentication authentication) {
+        return ResponseEntity.ok(expenseService.getExpense(expenseId, authentication.getName()));
+    }
+
+    // Replaces the whole expense: send the same body as when creating it
+    @PutMapping("/{expenseId}")
+    public ResponseEntity<ExpenseResponse> updateExpense(
+            @PathVariable Long expenseId,
+            @Valid @RequestBody CreateExpenseRequest request,
+            Authentication authentication
+    ) {
+        return ResponseEntity.ok(expenseService.updateExpense(expenseId, request, authentication.getName()));
+    }
+
+    @DeleteMapping("/{expenseId}")
+    public ResponseEntity<Void> deleteExpense(
+            @PathVariable Long expenseId, Authentication authentication) {
+        expenseService.deleteExpense(expenseId, authentication.getName());
+        return ResponseEntity.noContent().build();
+    }
+
     @GetMapping("/group/{groupId}")
     public ResponseEntity<List<ExpenseResponse>> getGroupExpenses(
             @PathVariable Long groupId,

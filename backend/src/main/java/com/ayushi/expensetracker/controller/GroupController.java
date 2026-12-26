@@ -26,26 +26,40 @@ public class GroupController {
             @Valid @RequestBody CreateGroupRequest request,
             Authentication authentication
     ) {
-        String email = authentication.getName();
-        return ResponseEntity.ok(groupService.createGroup(request, email));
+        return ResponseEntity.ok(groupService.createGroup(request, authentication.getName()));
     }
 
     @PostMapping("/{groupId}/members")
     public ResponseEntity<GroupResponse> addMember(
             @PathVariable Long groupId,
-            @Valid @RequestBody AddMemberRequest request
+            @Valid @RequestBody AddMemberRequest request,
+            Authentication authentication
     ) {
-        return ResponseEntity.ok(groupService.addMember(groupId, request.getEmail()));
+        return ResponseEntity.ok(groupService.addMember(groupId, request.getEmail(), authentication.getName()));
     }
 
     @GetMapping("/{groupId}")
-    public ResponseEntity<GroupResponse> getGroup(@PathVariable Long groupId) {
-        return ResponseEntity.ok(groupService.getGroup(groupId));
+    public ResponseEntity<GroupResponse> getGroup(
+            @PathVariable Long groupId, Authentication authentication) {
+        return ResponseEntity.ok(groupService.getGroup(groupId, authentication.getName()));
     }
 
     @GetMapping
     public ResponseEntity<List<GroupResponse>> getMyGroups(Authentication authentication) {
-        String email = authentication.getName();
-        return ResponseEntity.ok(groupService.getGroupsForUser(email));
+        return ResponseEntity.ok(groupService.getGroupsForUser(authentication.getName()));
+    }
+
+    // Leave the group (balance must be zero)
+    @DeleteMapping("/{groupId}/members/me")
+    public ResponseEntity<Void> leaveGroup(@PathVariable Long groupId, Authentication authentication) {
+        groupService.leaveGroup(groupId, authentication.getName());
+        return ResponseEntity.noContent().build();
+    }
+
+    // Delete the group (creator only, everyone settled up)
+    @DeleteMapping("/{groupId}")
+    public ResponseEntity<Void> deleteGroup(@PathVariable Long groupId, Authentication authentication) {
+        groupService.deleteGroup(groupId, authentication.getName());
+        return ResponseEntity.noContent().build();
     }
 }

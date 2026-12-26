@@ -1,30 +1,30 @@
-from flask import Flask, request, jsonify
-from model import forecast_next_month, MIN_MONTHS_REQUIRED
+import os
+
+from flask import Flask, jsonify, request
+
+from model import ForecastInputError, forecast
 
 app = Flask(__name__)
 
 
-@app.route("/forecast/overall", methods=["POST"])
-def forecast_overall():
-    data = request.get_json(force=True)
-    history = data.get("history", [])
-    result = forecast_next_month(history)
-    return jsonify(result)
+@app.errorhandler(ForecastInputError)
+def bad_input(error):
+    return jsonify({"error": str(error)}), 400
 
 
-@app.route("/forecast/category/<category>", methods=["POST"])
-def forecast_category(category):
-    data = request.get_json(force=True)
-    history = data.get("history", [])
-    result = forecast_next_month(history)
-    result["category"] = category
-    return jsonify(result)
+@app.post("/forecast")
+def forecast_route():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        raise ForecastInputError("Request body must be a JSON object")
+    return jsonify(forecast(data.get("history"), data.get("targetMonth")))
 
 
-@app.route("/health", methods=["GET"])
+@app.get("/health")
 def health():
-    return jsonify({"status": "ok", "min_months_required": MIN_MONTHS_REQUIRED})
+    return jsonify({"status": "ok"})
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000, debug=True)
+    # Local only. Set FLASK_DEBUG=1 yourself if you want the debugger.
+    app.run(host="127.0.0.1", port=5000, debug=os.environ.get("FLASK_DEBUG") == "1")

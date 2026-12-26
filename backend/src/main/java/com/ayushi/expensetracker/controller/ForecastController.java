@@ -1,31 +1,49 @@
 package com.ayushi.expensetracker.controller;
 
-import com.ayushi.expensetracker.service.ForecastClientService;
-import org.springframework.web.bind.annotation.*;
+import com.ayushi.expensetracker.dto.ForecastResult;
+import com.ayushi.expensetracker.service.ForecastService;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
 
-import java.util.List;
+import java.time.LocalDate;
 
 @RestController
 @RequestMapping("/api/forecast")
 public class ForecastController {
 
-    private final ForecastClientService forecastClientService;
+    private final ForecastService forecastService;
 
-    public ForecastController(ForecastClientService forecastClientService) {
-        this.forecastClientService = forecastClientService;
+    public ForecastController(ForecastService forecastService) {
+        this.forecastService = forecastService;
     }
 
+    // months = how far back to look (1 to 24). target = next | current.
     @GetMapping("/overall")
-    public ForecastClientService.ForecastResponse overallForecast() {
-        // TODO: replace with real monthly totals pulled from ExpenseRepository
-        List<ForecastClientService.MonthlyTotal> history = List.of();
-        return forecastClientService.getOverallForecast(history);
+    public ResponseEntity<ForecastResult> overall(
+            @RequestParam(defaultValue = "6") int months,
+            @RequestParam(defaultValue = "next") String target,
+            @RequestParam(defaultValue = "INR") String currency,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOf,
+            Authentication authentication) {
+        return ResponseEntity.ok(forecastService.getForecast(
+                authentication.getName(), null, months, target, asOf, currency));
     }
 
     @GetMapping("/category/{category}")
-    public ForecastClientService.ForecastResponse categoryForecast(@PathVariable String category) {
-        // TODO: replace with real monthly totals pulled from ExpenseRepository
-        List<ForecastClientService.MonthlyTotal> history = List.of();
-        return forecastClientService.getCategoryForecast(category, history);
+    public ResponseEntity<ForecastResult> category(
+            @PathVariable String category,
+            @RequestParam(defaultValue = "6") int months,
+            @RequestParam(defaultValue = "next") String target,
+            @RequestParam(defaultValue = "INR") String currency,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOf,
+            Authentication authentication) {
+        return ResponseEntity.ok(forecastService.getForecast(
+                authentication.getName(), category, months, target, asOf, currency));
     }
 }
