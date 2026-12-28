@@ -1,26 +1,23 @@
-import { BrowserRouter, Routes, Route, Link } from 'react-router-dom'
-import GroupsPage from './pages/GroupsPage.jsx'
-import TrackerPage from './pages/TrackerPage.jsx'
-import ForecastPage from './pages/ForecastPage.jsx'
-import SettlementsPage from './pages/SettlementsPage.jsx'
+import { Navigate, Route, Routes } from 'react-router-dom'
+import ProtectedRoute from './auth/ProtectedRoute'
+import Layout from './components/Layout'
+import GroupsPage from './pages/GroupsPage'
+import LoginPage from './pages/LoginPage'
+import RegisterPage from './pages/RegisterPage'
 
 export default function App() {
-  return (
-    <BrowserRouter>
-      <nav>
-        <Link to="/groups">Groups</Link>
-        <Link to="/tracker">Tracker</Link>
-        <Link to="/forecast">Forecast</Link>
-        <Link to="/settlements">Settlements</Link>
-      </nav>
+    return (
+        <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/register" element={<RegisterPage />} />
 
-      <Routes>
-        <Route path="/groups" element={<GroupsPage />} />
-        <Route path="/tracker" element={<TrackerPage />} />
-        <Route path="/forecast" element={<ForecastPage />} />
-        <Route path="/settlements" element={<SettlementsPage />} />
-        <Route path="/" element={<TrackerPage />} />
-      </Routes>
-    </BrowserRouter>
-  )
+            <Route element={<ProtectedRoute />}>
+                <Route element={<Layout />}>
+                    <Route path="/groups" element={<GroupsPage />} />
+                </Route>
+            </Route>
+
+            <Route path="*" element={<Navigate to="/groups" replace />} />
+        </Routes>
+    )
 }
